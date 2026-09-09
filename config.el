@@ -174,6 +174,22 @@ rather than baking `display-graphic-p' in at startup (emacsclient -nw)."
 (setq doom-font (font-spec :family "Menlo" :size 13)
       doom-font-increment 1)
 
+;; A two-finger horizontal swipe already reaches Emacs as `wheel-left' /
+;; `wheel-right', and `mouse-wheel-mode' already binds both to `mwheel-scroll' --
+;; but that handler drops them unless `mouse-wheel-tilt-scroll' is non-nil, so the
+;; events are silently thrown away by default. Doom already sets
+;; `mouse-wheel-scroll-amount-horizontal' (2 columns per event) and `truncate-lines'
+;; t, so that is the only missing piece.
+;;
+;; The flip is what makes it feel like macOS. A leftward two-finger drag arrives
+;; here as `wheel-right', which unflipped runs `scroll-right' -- the display moves
+;; right, uncovering text further *left*, so the content chases the fingers instead
+;; of following them. Flipping swaps the pair, so `scroll-left' runs, the display
+;; moves left and the text off the right edge comes into view: drag left, see the
+;; rightmost columns, same as every other app on the system.
+(setq mouse-wheel-tilt-scroll t
+      mouse-wheel-flip-direction t)
+
 (after! lsp-mode
   (setq lsp-semantic-tokens-enable t)
   (add-hook 'lsp-after-apply-edits-hook (lambda (&rest _) (save-buffer))) ;; save buffers after renaming
