@@ -213,6 +213,49 @@ the time `find-file-noselect' triggers `lsp!'."
     ;; and persists. Session folders carry no trailing slash.
     (ignore-errors (lsp-workspace-folders-add (directory-file-name root)))))
 
+(defun +worktree--lsp-release (root)
+  "Shut down ROOT's language servers now that none of their buffers are live.
+
+Doom defers shutdown through a single shared timer, which the next shutdown
+request cancels (modules/tools/lsp/+lsp.el:112), so killing a whole
+worktree's buffers can leave its server running with no buffers.  Metabase
+is ~5,000 watched directories per server and kqueue spends a file
+descriptor on each; two orphans exhaust the 7168-fd limit and every later
+watch (treemacs included) fails.  Waits for each server to exit so its
+sentinel has released the watches before we return."
+  (when (and (featurep 'lsp-mode) (lsp-session))
+    (dolist (ws (lsp--session-workspaces (lsp-session)))
+      (when (and (eq t (compare-strings (+worktree--dir (lsp--workspace-root ws)) nil nil
+                                        root nil nil +worktree-fold-case-p))
+                 (not (cl-some #'lsp-buffer-live-p (lsp--workspace-buffers ws))))
+        (let ((deadline (+ (float-time) 2))
+              (+lsp-defer-shutdown nil)
+              (lsp-restart 'ignore))
+          (ignore-errors (with-lsp-workspace ws (lsp--shutdown-workspace)))
+          ;; The sentinel drops WS from the session and kills its watches, but
+          ;; sentinels only run while Emacs waits on processes -- and not
+          ;; necessarily as soon as the process is dead.
+          (while (and (memq ws (lsp--session-workspaces (lsp-session)))
+                      (< (float-time) deadline))
+            (accept-process-output nil 0.05)))))))
+
+
+;;; Treemacs
+
+(defun +worktree--treemacs-reroot (root)
+  "Make a visible treemacs sidebar show only ROOT, focused on the current file.
+The perspective does not change on a worktree switch, so treemacs-persp
+never notices and the sidebar keeps showing the old worktree.  A hidden
+sidebar is left alone; SPC o P re-roots it when opened."
+  (when (and (featurep 'treemacs)
+             (eq (treemacs-current-visibility) 'visible))
+    (save-selected-window
+      (let ((default-directory root))
+        (treemacs-add-and-display-current-project-exclusively)))
+    ;; Back in the user's buffer (`treemacs-find-file' reads it).
+    (when buffer-file-name
+      (treemacs-find-file))))
+
 
 ;;; Commands
 
@@ -284,6 +327,10 @@ magit/REPL/compilation buffers rooted in the old worktree -- are killed."
             (dired to)))
         (when (zerop (hash-table-count remap))
           (dired to))
+        ;; 6. Stop FROM's language server, freeing its file watches, then
+        ;;    re-root an open treemacs sidebar, which is still showing FROM.
+        (+worktree--lsp-release from)
+        (+worktree--treemacs-reroot to)
         (message "Worktree %s → %s: %d moved, %d killed%s"
                  (file-name-nondirectory (directory-file-name from))
                  (file-name-nondirectory (directory-file-name to))
