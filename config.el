@@ -291,6 +291,27 @@ whenever no REPL is connected."
 ;; adds a modeline segment naming the worktree you are in.
 (load! "worktree")
 
+;; Doom binds SPC o P straight to `treemacs-find-file', which only looks the
+;; file up in the current treemacs workspace. With :ui workspaces that workspace
+;; goes stale: treemacs-persp switches it on a 0.1s timer after a perspective
+;; switch, and it keeps whatever project it was created with (the old worktree
+;; after SPC g w, or the fallback workspace's projects after SPC p p). Sync it
+;; first, and if the file still isn't covered, show the current project
+;; exclusively, as SPC o p does.
+(defun +treemacs/find-file ()
+  "Like `treemacs-find-file', but first sync treemacs to this workspace and project."
+  (interactive)
+  (require 'treemacs)
+  (when (and (bound-and-true-p persp-mode)
+             (fboundp 'treemacs-persp--ensure-workspace-exists))
+    (treemacs-persp--ensure-workspace-exists))
+  (when (and buffer-file-name
+             (not (treemacs--find-project-for-path buffer-file-name)))
+    (save-selected-window
+      (treemacs-add-and-display-current-project-exclusively)))
+  (treemacs-find-file))
+(map! :leader :desc "Find file in project sidebar" "o P" #'+treemacs/find-file)
+
 ;; Metabase settings ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (add-to-list 'exec-path (expand-file-name "~/.local/share/mise/shims"))
 (setenv "PATH" (concat (expand-file-name "~/.local/share/mise/shims") ":" (getenv "PATH")))
