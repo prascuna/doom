@@ -14,6 +14,11 @@
 ;;   Alternatively, press 'gd' (or 'C-c c d') on a module to browse its
 ;;   directory (for easy access to its source code).
 
+;; HACK: libgccjit computes -mmacosx-version-min=18.0 from the Darwin 27
+;;   kernel, which clang rejects. Give it a valid version.
+(when (featurep :system 'macos)
+  (setq native-comp-driver-options '("-Wl,-w" "-mmacosx-version-min=27.0")))
+
 (doom! :input
        ;;bidi              ; (tfel ot) thgir etirw uoy gnipleh
        ;;chinese
